@@ -20,8 +20,14 @@ ycyx-skills/
 └── skills/
     ├── ycyx-artical/                  ← Skill: 玉柴研学文旅新媒体文案
     │   ├── SKILL.md                   ← Skill 主入口（YAML 元数据 + 工作流）
+    │   ├── scripts/                   ← 可执行工具（表达去重校验器）
     │   ├── examples/                  ← 精选范例
     │   └── references/                ← 按需加载的参考资料
+    │       ├── 业务简介.md             ← 业务底稿
+    │       ├── 表达去重规则.md         ← 表达去重硬规则
+    │       ├── 表达去重台账.md         ← 机器生成：惯用表达 + 禁用清单
+    │       ├── 公众号/{任务说明书,风格参考库}.md + 文案集/（一期一篇）
+    │       └── 视频号/{任务说明书,风格参考库}.md + 文案集/（一期一篇）
     ├── ycyx-foo/                      ← 未来的 Skill
     └── ycyx-bar/                      ← 未来的 Skill
 ```
@@ -29,7 +35,8 @@ ycyx-skills/
 每个 Skill 是一个**自包含单元**：
 
 - `SKILL.md`：含 YAML frontmatter，Claude Code 自动识别并加载
-- `references/`：按需加载的详细文档（业务底稿、规则、风格库等）
+- `references/`：按需加载的详细文档（业务底稿、规则、风格库、文案库等）
+- `scripts/`：可执行工具（脚本按需自行运行）
 - `examples/`：精选范例与结构拆解
 
 ## 二、Skill 列表
@@ -88,7 +95,7 @@ Claude Code 会读取 `SKILL.md` 的 `description` 字段。用户输入包含�
 ### 在自定义智能体中使用
 
 每个 Skill 的 `SKILL.md` 是入口；详细规则在 `references/`。参见各 Skill 自身的 README 与文档。
-任务说明书的「八、AI 智能体配置（精简版）」内置可直接复制粘贴到任意智能体的紧凑版提示词。
+任务说明书的「九、AI 智能体配置（精简版）」内置可直接复制粘贴到任意智能体的紧凑版提示词。
 
 ## 四、添加新 Skill
 
