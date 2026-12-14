@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@title@@</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf0e8;color:#343c30;font:16px/1.7 system-ui,sans-serif}
+nav,main{max-width:660px;margin:auto}nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:14px;background:#edf0e8}
+button{border:1px solid #929d87;border-radius:6px;background:white;color:#36482c;padding:8px 12px;cursor:pointer}
+button:last-of-type{color:white;background:#43563b}button:disabled{opacity:.5}output{font-size:13px}
+main{background:white;padding:clamp(18px,5vw,44px)}h1{font-size:26px;line-height:1.45}
+#summary{color:#58664e;border-bottom:1px solid #d7dccf;padding-bottom:20px}#summary:empty{display:none}
+</style>
+<nav aria-label="复制稿件"><button data-field="title">复制标题</button><button data-field="summary" @@summary_disabled@@>复制摘要</button><button data-field="body">复制正文</button><output aria-live="polite"></output></nav>
+<main><h1 id="title">@@title@@</h1><p id="summary">@@summary@@</p><section id="body">@@body@@</section></main>
+<script>
+const statusLine=document.querySelector('output');
+async function copyField(button) {
+  const node=document.getElementById(button.dataset.field);
+  const rich=button.dataset.field==='body';
+  const plain=node.innerText;
+  try {
+    if (rich) {
+      const item=new ClipboardItem({'text/html':new Blob([node.innerHTML],{type:'text/html'}),'text/plain':new Blob([plain],{type:'text/plain'})});
+      await navigator.clipboard.write([item]);
+    } else {await navigator.clipboard.writeText(plain);}
+  } catch {
+    const range=document.createRange();
+    range.selectNodeContents(node);
+    const selection=getSelection();
+    selection.removeAllRanges();selection.addRange(range);
+    if (!document.execCommand('copy')) {statusLine.textContent='已选中，请按 Ctrl+C 或 ⌘C';return;}
+    selection.removeAllRanges();
+  }
+  statusLine.textContent=button.textContent.slice(2)+'已复制';
+}
+document.querySelectorAll('button').forEach(button=>button.onclick=()=>copyField(button));
+</script></html>

@@ -11,7 +11,8 @@
   python3 scripts/check_repeat.py --window 90   自定义「近 N 天」窗口（默认 90）
 
 判定口径（**只在同平台内判重**，公众号与视频号互不约束）：
-  A. 同平台近 N 天（默认 90 天）内被 ≥2 篇沿用的**表述方式**（已剔除品牌专名/固定术语）
+  V40. 视频号近期简介与单篇旧稿的有效指纹覆盖率 >40% 为违规。
+  A. 公众号近 N 天（默认 90 天）内被 ≥2 篇沿用的**表述方式**（已剔除品牌专名/固定术语）
      → 硬性违规，新稿不得再用
   B. 与**同平台任意一篇** N 天前旧文案的表达相似度 > 80% → 硬性违规
   退出码：0 = 通过；1 = 存在硬性违规；2 = 参数/文件错误
@@ -203,6 +204,22 @@ def is_slogan(phrase):
     return any(phrase in s or s in phrase for s in BRAND_SLOGANS)
 
 
+VIDEO_EXEMPT = re.compile('|'.join(re.escape(term) for term in
+                         sorted(set(FIXED_TERMS + BRAND_SLOGANS), key=len, reverse=True)))
+
+
+def video_fingerprints(raw, title):
+    body = strip_frontmatter(raw)
+    body = re.sub(r'<!--.*?-->', '', body, flags=re.S)
+    body = re.sub(r'^#{1,6}\s+.*$', '', body, flags=re.M).strip()
+    if title and body.startswith(title):
+        body = body[len(title):]
+    body = re.sub(r'#[^\s#]+', ' ', body)
+    body = VIDEO_EXEMPT.sub(' ', EMOJI.sub(' ', body))
+    return {part[i:i + SHINGLE] for part in re.findall(r'[^\W_]+', body)
+            for i in range(len(part) - SHINGLE + 1)}
+
+
 class Doc(object):
     def __init__(self, path):
         raw = open(path, encoding='utf-8').read()
@@ -219,6 +236,7 @@ class Doc(object):
             self.date = None
         self.text = clean_text(raw)
         self.shingles = shingles(self.text)
+        self.video_prints = video_fingerprints(raw, self.fm.get('title', ''))
         self.shapes = shapes_of(self.text)
 
 
@@ -360,31 +378,47 @@ def check(cand_path, corpus, window=90, verbose=True):
     recent = [d for d in same if d.date and d.date >= cutoff]
     old = [d for d in same if d.date and d.date < cutoff]
 
-    index = build_phrase_index(recent)
-    matches, per_doc = shared_phrases(cand.text, index)
-
     violations, warnings = [], []
+    if channel == '视频号':
+        recent = [doc for doc in recent if doc.date <= today]
+        scores = [(len(cand.video_prints & doc.video_prints) / len(cand.video_prints), doc)
+                  for doc in recent if cand.video_prints]
+        rs = sorted(scores, key=lambda item: -item[0])
+        over_limit = [(doc.name, f"{score:.2%}") for score, doc in rs if score > 0.40]
+        if over_limit:
+            violations.append(("V40", "近期单篇简介有效六字片段覆盖率超过 40%", over_limit))
+        if not cand.video_prints:
+            warnings.append(("V", "无可比六字片段，请对照近期同系列稿复核", []))
+    else:
+        index = build_phrase_index(recent)
+        matches, per_doc = shared_phrases(cand.text, index)
 
-    # A1 惯用表达：近 3 个月内被 ≥2 篇沿用
-    m1 = [(L, i, p, ds) for (L, i, p, ds) in matches
-          if len(ds) >= STOCK_MIN_DOCS and not is_fixed(p)]
-    stock = collapse_matches(m1)
-    if stock:
-        violations.append(("A1", "近 3 个月已被 ≥%d 篇沿用的惯用表达" % STOCK_MIN_DOCS, stock))
 
-    # A2 疑似整句沿用：与近 3 个月某一篇共享 ≥12 字的整句
-    m2 = [(L, i, p, ds) for (L, i, p, ds) in matches if L >= 12 and not is_fixed(p)]
-    long_items = [(p, "、".join(sorted(ds))) for p, ds in collapse_matches(m2)]
-    if long_items:
-        violations.append(("A2", "与近 3 个月旧稿共享 ≥12 字的整段表述", long_items))
+        # A1 惯用表达：近 3 个月内被 ≥2 篇沿用
+        m1 = [(L, i, p, ds) for (L, i, p, ds) in matches
+              if len(ds) >= STOCK_MIN_DOCS and not is_fixed(p)]
+        stock = collapse_matches(m1)
+        if stock:
+            violations.append(("A1", "近 3 个月已被 ≥%d 篇沿用的惯用表达" % STOCK_MIN_DOCS, stock))
 
-    # A3 软提醒：与近 3 个月单篇共享的较短表述
-    soft = []
-    for dname, (p, L) in sorted(per_doc.items()):
-        if 8 <= L < 12 and not is_fixed(p) and not is_slogan(p):
-            soft.append((p, dname))
-    if soft:
-        warnings.append(("A3", "与近 3 个月旧稿共用的表述，建议换个说法", sorted(set(soft))))
+        # A2 疑似整句沿用：与近 3 个月某一篇共享 ≥12 字的整句
+        m2 = [(L, i, p, ds) for (L, i, p, ds) in matches if L >= 12 and not is_fixed(p)]
+        long_items = [(p, "、".join(sorted(ds))) for p, ds in collapse_matches(m2)]
+        if long_items:
+            violations.append(("A2", "与近 3 个月旧稿共享 ≥12 字的整段表述", long_items))
+
+        # A3 软提醒：与近 3 个月单篇共享的较短表述
+        soft = []
+        for dname, (p, L) in sorted(per_doc.items()):
+            if 8 <= L < 12 and not is_fixed(p) and not is_slogan(p):
+                soft.append((p, dname))
+        if soft:
+            warnings.append(("A3", "与近 3 个月旧稿共用的表述，建议换个说法", sorted(set(soft))))
+
+        slogans = [(p, ds) for p, ds in collapse_matches(
+            [(L, i, p, ds) for (L, i, p, ds) in matches if is_slogan(p)])]
+        if slogans:
+            warnings.append(("C", "官方固定话术近 3 个月已被沿用，本次可换一种收尾", sorted(slogans)))
 
     sims = sorted(((similarity(cand, d), d) for d in old), key=lambda x: -x[0])
     over = [(s, d) for s, d in sims if s > SIM_LIMIT]
@@ -395,11 +429,6 @@ def check(cand_path, corpus, window=90, verbose=True):
     if near:
         warnings.append(("B-预警", "与旧稿相似度接近上限（%.0f%%~%.0f%%）" % (SIM_LIMIT * 75, SIM_LIMIT * 100),
                          [(d.name, "%.1f%%" % (s * 100)) for s, d in near[:10]]))
-
-    slogans = [(p, ds) for p, ds in collapse_matches(
-        [(L, i, p, ds) for (L, i, p, ds) in matches if is_slogan(p)])]
-    if slogans:
-        warnings.append(("C", "官方固定话术近 3 个月已被沿用，本次可换一种收尾", sorted(slogans)))
 
     if verbose:
         print("=" * 70)
@@ -433,7 +462,8 @@ def check(cand_path, corpus, window=90, verbose=True):
         for s, d in sims[:5]:
             print("   %5.1f%%  %s" % (s * 100, d.name))
         print("与同平台近 3 个月文案相似度 TOP3：")
-        rs = sorted(((similarity(cand, d), d) for d in recent), key=lambda x: -x[0])
+        if channel != '视频号':
+            rs = sorted(((similarity(cand, d), d) for d in recent), key=lambda x: -x[0])
         for s, d in rs[:3]:
             print("   %5.1f%%  %s" % (s * 100, d.name))
     return not violations
@@ -462,9 +492,9 @@ def build_ledger(corpus):
              % (len([d for d in corpus if d.channel == '公众号']),
                 len([d for d in corpus if d.channel == '视频号'])))
     L.append("> **判重范围：同平台内**。公众号与视频号是两个内容平台，各自独立判重，跨平台撞车不算重复。")
-    L.append("> 近 3 个月窗口：**%s 起**（本轮禁用的是这一段里出现过的表述）。" % cutoff)
+    L.append("> 近 3 个月窗口：**%s 起**（公众号见禁用清单，视频号按单篇覆盖率复核）。" % cutoff)
     L.append("")
-    L.append("> 用法：新文案动笔前先扫「禁用清单」，写完再用 "
+    L.append("> 用法：公众号动笔前先扫「禁用清单」，视频号先看同系列近期稿，写完再用 "
              "`python3 scripts/check_repeat.py <稿件.md>` 机检；完整判定规则见 [[文案表达去重规则]]。")
     L.append("")
 
@@ -539,6 +569,13 @@ def build_ledger(corpus):
     for ch in ['公众号', '视频号']:
         docs = [d for d in corpus if d.channel == ch]
         if not docs:
+            continue
+        if ch == '视频号':
+            L.append("## 视频号 · 近期对照稿")
+            L.append("先写自然初稿，再对照同系列稿的开场、叙述顺序和结尾。常用说法可复用。")
+            for doc in sorted((d for d in docs if d.date and cutoff <= d.date <= today),
+                              key=lambda d: d.date, reverse=True):
+                L.append("- [[%s]]" % os.path.splitext(doc.name)[0])
             continue
         recent_ch = [d for d in docs if d.date and d.date >= cutoff]
         idx_ch = build_phrase_index(recent_ch)
